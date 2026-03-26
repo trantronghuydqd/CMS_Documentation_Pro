@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
     title: "Company Documentation CMS",
     description:
-        "Nền tảng quản trị và hiển thị tài liệu nội bộ với Next.js + Firebase",
+        "Nền tảng tài liệu nội bộ ERP với Next.js + Supabase Postgres + Cloudinary",
 };
 
 export default function RootLayout({

@@ -1,9 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { User, onAuthStateChanged, signOut } from "firebase/auth";
-import { getFirebaseAuth, isAdminEmail } from "@/lib/firebase";
+import { useEffect, useState } from "react";
 
 type MediaItem = {
     publicId: string;
@@ -27,12 +25,6 @@ function buildMarkdown(url: string, name: string) {
 }
 
 export default function AdminMediaPage() {
-    const auth = useMemo(() => getFirebaseAuth(), []);
-
-    const [user, setUser] = useState<User | null>(null);
-    const [loadingAuth, setLoadingAuth] = useState(true);
-    const [authError, setAuthError] = useState<string | null>(null);
-
     const [items, setItems] = useState<MediaItem[]>([]);
     const [loadingItems, setLoadingItems] = useState(false);
     const [loadError, setLoadError] = useState<string | null>(null);
@@ -40,25 +32,6 @@ export default function AdminMediaPage() {
     const [copied, setCopied] = useState<string | null>(null);
     const [nextCursor, setNextCursor] = useState<string | null>(null);
     const [loadingMore, setLoadingMore] = useState(false);
-
-    const isAdmin = useMemo(() => isAdminEmail(user?.email), [user?.email]);
-
-    useEffect(() => {
-        if (!auth) {
-            setLoadingAuth(false);
-            setAuthError(
-                "Thiếu cấu hình Firebase. Vui lòng kiểm tra file .env.local.",
-            );
-            return;
-        }
-
-        const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
-            setUser(nextUser);
-            setLoadingAuth(false);
-        });
-
-        return () => unsubscribe();
-    }, [auth]);
 
     const copyText = async (value: string, key: string) => {
         try {
@@ -133,10 +106,8 @@ export default function AdminMediaPage() {
     };
 
     useEffect(() => {
-        if (user && isAdmin) {
-            loadImages({ append: false });
-        }
-    }, [user, isAdmin]);
+        loadImages({ append: false });
+    }, []);
 
     const handleDelete = async (publicId: string) => {
         const ok = window.confirm("Bạn chắc chắn muốn xóa ảnh này?");
@@ -171,53 +142,6 @@ export default function AdminMediaPage() {
         }
     };
 
-    if (loadingAuth) {
-        return <main className="p-8">Đang kiểm tra phiên đăng nhập...</main>;
-    }
-
-    if (authError) {
-        return <main className="p-8 text-red-700">{authError}</main>;
-    }
-
-    if (!user) {
-        return (
-            <main className="mx-auto w-full max-w-xl space-y-4 p-8">
-                <h1 className="text-2xl font-bold text-slate-900">
-                    Chưa đăng nhập
-                </h1>
-                <p className="text-slate-700">
-                    Bạn cần đăng nhập trang quản trị để quản lý ảnh.
-                </p>
-                <Link
-                    href="/admin"
-                    className="inline-flex rounded-md bg-[#134186] px-4 py-2 font-semibold text-white hover:bg-[#0f346b]"
-                >
-                    Về trang đăng nhập
-                </Link>
-            </main>
-        );
-    }
-
-    if (!isAdmin) {
-        return (
-            <main className="mx-auto w-full max-w-xl space-y-4 p-8">
-                <h1 className="text-2xl font-bold text-slate-900">
-                    Không có quyền truy cập
-                </h1>
-                <p className="text-slate-700">
-                    Tài khoản hiện tại không có trong danh sách quản trị viên.
-                </p>
-                <button
-                    type="button"
-                    onClick={() => auth && signOut(auth)}
-                    className="rounded-md bg-[#134186] px-4 py-2 font-semibold text-white hover:bg-[#0f346b]"
-                >
-                    Đăng xuất
-                </button>
-            </main>
-        );
-    }
-
     return (
         <main className="mx-auto w-full max-w-6xl p-8">
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -226,7 +150,7 @@ export default function AdminMediaPage() {
                         Quản lý ảnh
                     </h1>
                     <p className="text-sm text-slate-600">
-                        Ảnh được lấy từ Cloudinary (tối đa 100 ảnh gần nhất).
+                        Ảnh được lấy từ Cloudinary (30 ảnh mỗi lần tải).
                     </p>
                 </div>
                 <div className="flex gap-2">
@@ -238,10 +162,10 @@ export default function AdminMediaPage() {
                         Làm mới
                     </button>
                     <Link
-                        href="/admin"
+                        href="/admin/docs"
                         className="rounded-md bg-[#06A3DA] px-4 py-2 font-semibold text-white hover:bg-[#0e8dbb]"
                     >
-                        Quản lý bài viết
+                        Quản lý tài liệu
                     </Link>
                 </div>
             </div>
@@ -351,14 +275,14 @@ export default function AdminMediaPage() {
                         <div className="flex justify-center">
                             <button
                                 type="button"
+                                disabled={loadingMore}
                                 onClick={() =>
                                     loadImages({
-                                        append: true,
                                         cursor: nextCursor,
+                                        append: true,
                                     })
                                 }
-                                disabled={loadingMore}
-                                className="rounded-md border border-slate-300 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                                className="rounded-md border border-[#06A3DA] px-4 py-2 font-semibold text-[#06A3DA] hover:bg-[#e6f7fd] disabled:opacity-60"
                             >
                                 {loadingMore ? "Đang tải thêm..." : "Tải thêm"}
                             </button>

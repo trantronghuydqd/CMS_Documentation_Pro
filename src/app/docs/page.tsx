@@ -1,30 +1,37 @@
 "use client";
 
-import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getPublishedPosts } from "@/lib/posts";
-import { PostRecord } from "@/types/post";
-import { readPostSlug, readPostTitle, resolveLanguage } from "@/lib/post-i18n";
+import { resolveLanguage } from "@/lib/i18n";
+import { PublicModuleNode } from "@/types/docs";
 
 function DocsIndexPageContent() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const lang = resolveLanguage(searchParams.get("lang"));
-    const [posts, setPosts] = useState<PostRecord[]>([]);
+    const [modules, setModules] = useState<PublicModuleNode[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
         const run = async () => {
             try {
-                const data = await getPublishedPosts();
-                setPosts(data);
+                const response = await fetch(`/api/public/tree?lang=${lang}`, {
+                    cache: "no-store",
+                });
+                const data = (await response.json()) as {
+                    modules?: PublicModuleNode[];
+                };
+                const tree = data.modules || [];
 
-                if (data.length > 0) {
-                    router.replace(
-                        `/docs/${readPostSlug(data[0], lang)}?lang=${lang}`,
-                    );
+                setModules(tree);
+
+                const firstDoc = tree
+                    .flatMap((module) => module.functions)
+                    .flatMap((func) => func.docs)[0];
+
+                if (firstDoc) {
+                    router.replace(`${firstDoc.route}?lang=${lang}`);
                 }
             } catch {
                 setError("Không thể tải tài liệu.");
@@ -49,18 +56,10 @@ function DocsIndexPageContent() {
             <h1 className="mb-4 text-2xl font-bold text-slate-900">
                 Danh sách tài liệu
             </h1>
-            <ul className="space-y-2">
-                {posts.map((post) => (
-                    <li key={post.id}>
-                        <Link
-                            href={`/docs/${readPostSlug(post, lang)}?lang=${lang}`}
-                            className="text-slate-800 underline"
-                        >
-                            {readPostTitle(post, lang)}
-                        </Link>
-                    </li>
-                ))}
-            </ul>
+            <p className="text-slate-700">
+                Đã tải {modules.length} module. Đang điều hướng tới tài liệu đầu
+                tiên.
+            </p>
         </main>
     );
 }

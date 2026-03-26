@@ -3,107 +3,106 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { onAuthStateChanged } from "firebase/auth";
 import ImageUploader from "@/components/ImageUploader";
-import { getFirebaseAuth, isAdminEmail } from "@/lib/firebase";
-import { getAllPosts, getPostById, updatePost } from "@/lib/posts";
-import { LocalizedField, PostRecord, SupportedLanguage } from "@/types/post";
-import { readPostTitle } from "@/lib/post-i18n";
 import { slugify } from "@/lib/slugify";
+import {
+    AdminCatalog,
+    AdminDocInput,
+    AdminDocRecord,
+    LocalizedText,
+    SupportedLanguage,
+} from "@/types/docs";
 
-const defaultLocalized: LocalizedField = { vi: "", en: "" };
+const defaultLocalized: LocalizedText = { vi: "", en: "" };
 
-export default function EditPostPage() {
-    const auth = useMemo(() => getFirebaseAuth(), []);
+export default function EditDocPage() {
     const params = useParams<{ id: string }>();
     const router = useRouter();
     const id = params.id;
 
     const [activeLang, setActiveLang] = useState<SupportedLanguage>("vi");
-    const [title, setTitle] = useState<LocalizedField>(defaultLocalized);
-    const [slug, setSlug] = useState<LocalizedField>(defaultLocalized);
-    const [content, setContent] = useState<LocalizedField>(defaultLocalized);
-    const [parentId, setParentId] = useState<string>("");
+    const [moduleName, setModuleName] = useState("");
+    const [moduleSlug, setModuleSlug] = useState("");
+    const [functionName, setFunctionName] = useState("");
+    const [functionSlug, setFunctionSlug] = useState("");
+    const [title, setTitle] = useState<LocalizedText>(defaultLocalized);
+    const [slug, setSlug] = useState<LocalizedText>(defaultLocalized);
+    const [content, setContent] = useState<LocalizedText>(defaultLocalized);
     const [orderIndex, setOrderIndex] = useState(0);
-    const [coverImage, setCoverImage] = useState("");
+    const [coverImageUrl, setCoverImageUrl] = useState("");
     const [published, setPublished] = useState(true);
 
-    const [posts, setPosts] = useState<PostRecord[]>([]);
-    const [submitting, setSubmitting] = useState(false);
+    const [catalog, setCatalog] = useState<AdminCatalog>({
+        modules: [],
+        functions: [],
+    });
+
     const [loading, setLoading] = useState(true);
+    const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    const [ready, setReady] = useState(false);
-    const [allow, setAllow] = useState(false);
-    const [authorId, setAuthorId] = useState("");
-
     useEffect(() => {
-        if (!auth) {
-            setReady(true);
-            setError(
-                "Thiếu cấu hình Firebase. Vui lòng kiểm tra file .env.local.",
-            );
-            return;
-        }
-
-        const unsubscribe = onAuthStateChanged(auth, (user) => {
-            setReady(true);
-
-            if (!user || !isAdminEmail(user.email)) {
-                setAllow(false);
-                return;
-            }
-
-            setAllow(true);
-            setAuthorId(user.uid);
-        });
-
-        return () => unsubscribe();
-    }, [auth]);
-
-    useEffect(() => {
-        if (!allow) return;
-
         const run = async () => {
             setLoading(true);
             setError(null);
 
             try {
-                const [current, allPosts] = await Promise.all([
-                    getPostById(id),
-                    getAllPosts(),
+                const [docRes, catalogRes] = await Promise.all([
+                    fetch(`/api/admin/docs/${id}`, { cache: "no-store" }),
+                    fetch("/api/admin/catalog", { cache: "no-store" }),
                 ]);
 
-                if (!current) {
-                    setError("Không tìm thấy bài viết.");
+                const docData = (await docRes.json()) as {
+                    doc?: AdminDocRecord;
+                    error?: string;
+                };
+                const catalogData = (await catalogRes.json()) as AdminCatalog;
+
+                if (!docRes.ok || !docData.doc) {
+                    setError(docData.error || "Không tìm thấy tài liệu.");
                     return;
                 }
 
-                setTitle(current.title);
-                setSlug(current.slug);
-                setContent(current.content);
-                setParentId(current.parentId ?? "");
-                setOrderIndex(current.orderIndex);
-                setCoverImage(current.coverImage);
-                setPublished(current.published);
-                setPosts(allPosts);
+                if (catalogRes.ok) {
+                    setCatalog(catalogData);
+                }
+
+                const doc = docData.doc;
+                setModuleName(doc.moduleName);
+                setModuleSlug(doc.moduleSlug);
+                setFunctionName(doc.functionName);
+                setFunctionSlug(doc.functionSlug);
+                setTitle(doc.title);
+                setSlug(doc.slug);
+                setContent(doc.content);
+                setOrderIndex(doc.orderIndex);
+                setCoverImageUrl(doc.coverImageUrl);
+                setPublished(doc.published);
             } catch {
-                setError("Không thể tải dữ liệu bài viết.");
+                setError("Không thể tải dữ liệu tài liệu.");
             } finally {
                 setLoading(false);
             }
         };
 
         run();
-    }, [allow, id]);
+    }, [id]);
 
-    const parentOptions = useMemo(
-        () => posts.filter((item) => item.id !== id),
-        [posts, id],
+    const moduleOptions = useMemo(() => catalog.modules, [catalog.modules]);
+    const activeModuleId = useMemo(
+        () => moduleOptions.find((item) => item.slug === moduleSlug)?.id,
+        [moduleOptions, moduleSlug],
+    );
+    const functionOptions = useMemo(
+        () =>
+            catalog.functions.filter((item) =>
+                activeModuleId ? item.moduleId === activeModuleId : true,
+            ),
+        [catalog.functions, activeModuleId],
     );
 
     const setLocalizedField = (
-        setter: React.Dispatch<React.SetStateAction<LocalizedField>>,
+        setter: React.Dispatch<React.SetStateAction<LocalizedText>>,
         lang: SupportedLanguage,
         value: string,
     ) => {
@@ -116,72 +115,185 @@ export default function EditPostPage() {
         setSlug((prev) => ({ ...prev, [activeLang]: slugify(current) }));
     };
 
+    const syncModuleBySlug = (nextSlug: string) => {
+        const normalized = slugify(nextSlug);
+        setModuleSlug(normalized);
+        const selected = moduleOptions.find((item) => item.slug === normalized);
+        if (selected) {
+            setModuleName(selected.name);
+        }
+    };
+
+    const syncFunctionBySlug = (nextSlug: string) => {
+        const normalized = slugify(nextSlug);
+        setFunctionSlug(normalized);
+        const selected = functionOptions.find(
+            (item) => item.slug === normalized,
+        );
+        if (selected) {
+            setFunctionName(selected.name);
+        }
+    };
+
     const handleSubmit = async () => {
-        if (!title.vi || !slug.vi || !content.vi) {
-            setError(
-                "Nội dung tiếng Việt (tiêu đề/slug/nội dung) là bắt buộc.",
-            );
-            return;
-        }
-
-        if (published && (!title.en || !slug.en || !content.en)) {
-            setError(
-                "Khi xuất bản, cần đủ tiêu đề/slug/nội dung tiếng Anh. Có thể để bản nháp nếu chưa đủ.",
-            );
-            return;
-        }
-
-        setSubmitting(true);
         setError(null);
 
+        const payload: AdminDocInput = {
+            moduleName,
+            moduleSlug,
+            functionName,
+            functionSlug,
+            title,
+            slug,
+            content,
+            orderIndex,
+            coverImageUrl,
+            published,
+        };
+
+        setSubmitting(true);
+
         try {
-            await updatePost(id, {
-                title,
-                slug,
-                content,
-                parentId: parentId || null,
-                orderIndex,
-                coverImage,
-                published,
-                authorId,
+            const response = await fetch(`/api/admin/docs/${id}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
             });
 
-            router.push("/admin");
+            const data = (await response.json()) as { error?: string };
+
+            if (!response.ok) {
+                setError(data.error || "Không thể cập nhật tài liệu.");
+                return;
+            }
+
+            router.push("/admin/docs");
         } catch {
-            setError("Không thể cập nhật bài viết.");
+            setError("Không thể cập nhật tài liệu.");
         } finally {
             setSubmitting(false);
         }
     };
 
-    if (!ready) {
-        return <main className="p-8">Đang kiểm tra quyền truy cập...</main>;
-    }
-
-    if (!allow) {
-        return (
-            <main className="mx-auto w-full max-w-2xl p-8">
-                <p className="mb-4 text-red-700">
-                    Bạn không có quyền truy cập trang này.
-                </p>
-                <Link href="/admin" className="text-slate-800 underline">
-                    Quay lại trang quản trị
-                </Link>
-            </main>
-        );
-    }
-
     if (loading) {
-        return <main className="p-8">Đang tải bài viết...</main>;
+        return <main className="p-8">Đang tải tài liệu...</main>;
     }
 
     return (
-        <main className="mx-auto w-full max-w-4xl p-8">
+        <main className="w-full p-6 lg:p-8">
             <h1 className="mb-6 text-3xl font-extrabold text-[#134186]">
-                Chỉnh sửa bài viết
+                Chỉnh sửa tài liệu
             </h1>
 
             <div className="space-y-4 rounded-xl border border-[#d3e3f8] bg-white p-5 shadow-sm">
+                <h2 className="text-lg font-bold text-slate-900">
+                    1) Cấu trúc Module / Function
+                </h2>
+
+                <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium text-slate-700">
+                            Module name
+                        </label>
+                        <input
+                            value={moduleName}
+                            onChange={(event) =>
+                                setModuleName(event.target.value)
+                            }
+                            placeholder="Order Management"
+                            className="w-full rounded-md border border-slate-300 px-3 py-2"
+                        />
+                    </div>
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium text-slate-700">
+                            Module slug
+                        </label>
+                        <input
+                            list="module-slugs"
+                            value={moduleSlug}
+                            onChange={(event) =>
+                                syncModuleBySlug(event.target.value)
+                            }
+                            placeholder="order-management"
+                            className="w-full rounded-md border border-slate-300 px-3 py-2"
+                        />
+                        <datalist id="module-slugs">
+                            {moduleOptions.map((item) => (
+                                <option key={item.id} value={item.slug} />
+                            ))}
+                        </datalist>
+                    </div>
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium text-slate-700">
+                            Function name
+                        </label>
+                        <input
+                            value={functionName}
+                            onChange={(event) =>
+                                setFunctionName(event.target.value)
+                            }
+                            placeholder="Confirmed Order Management"
+                            className="w-full rounded-md border border-slate-300 px-3 py-2"
+                        />
+                    </div>
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium text-slate-700">
+                            Function slug
+                        </label>
+                        <input
+                            list="function-slugs"
+                            value={functionSlug}
+                            onChange={(event) =>
+                                syncFunctionBySlug(event.target.value)
+                            }
+                            placeholder="confirmed-order-management"
+                            className="w-full rounded-md border border-slate-300 px-3 py-2"
+                        />
+                        <datalist id="function-slugs">
+                            {functionOptions.map((item) => (
+                                <option key={item.id} value={item.slug} />
+                            ))}
+                        </datalist>
+                    </div>
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium text-slate-700">
+                            Thứ tự tài liệu
+                        </label>
+                        <input
+                            type="number"
+                            value={orderIndex}
+                            onChange={(event) =>
+                                setOrderIndex(Number(event.target.value || 0))
+                            }
+                            placeholder="0"
+                            className="w-full rounded-md border border-slate-300 px-3 py-2"
+                        />
+                    </div>
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium text-slate-700">
+                            URL ảnh cover
+                        </label>
+                        <input
+                            value={coverImageUrl}
+                            onChange={(event) =>
+                                setCoverImageUrl(event.target.value)
+                            }
+                            placeholder="https://..."
+                            className="w-full rounded-md border border-slate-300 px-3 py-2"
+                        />
+                    </div>
+                </div>
+
+                <h2 className="pt-2 text-lg font-bold text-slate-900">
+                    2) Nội dung theo ngôn ngữ
+                </h2>
+
                 <div className="flex gap-2">
                     <button
                         type="button"
@@ -228,7 +340,7 @@ export default function EditPostPage() {
                             setLocalizedField(
                                 setSlug,
                                 activeLang,
-                                event.target.value,
+                                slugify(event.target.value),
                             )
                         }
                         className="w-full rounded-md border border-slate-300 px-3 py-2"
@@ -242,40 +354,8 @@ export default function EditPostPage() {
                     </button>
                 </div>
 
-                <div className="grid gap-4 md:grid-cols-2">
-                    <select
-                        value={parentId}
-                        onChange={(event) => setParentId(event.target.value)}
-                        className="w-full rounded-md border border-slate-300 px-3 py-2"
-                    >
-                        <option value="">Không có mục cha</option>
-                        {parentOptions.map((post) => (
-                            <option key={post.id} value={post.id}>
-                                {readPostTitle(post, "vi")}
-                            </option>
-                        ))}
-                    </select>
-
-                    <input
-                        type="number"
-                        value={orderIndex}
-                        onChange={(event) =>
-                            setOrderIndex(Number(event.target.value || 0))
-                        }
-                        className="w-full rounded-md border border-slate-300 px-3 py-2"
-                        placeholder="Thứ tự"
-                    />
-                </div>
-
-                <input
-                    placeholder="URL ảnh cover"
-                    value={coverImage}
-                    onChange={(event) => setCoverImage(event.target.value)}
-                    className="w-full rounded-md border border-slate-300 px-3 py-2"
-                />
-
                 <textarea
-                    rows={16}
+                    rows={14}
                     value={content[activeLang]}
                     onChange={(event) =>
                         setLocalizedField(
@@ -290,15 +370,11 @@ export default function EditPostPage() {
 
                 <div className="space-y-2">
                     <p className="text-sm font-medium text-slate-700">
-                        Chèn ảnh vào nội dung bài viết
+                        Chèn ảnh vào nội dung
                     </p>
                     <ImageUploader
                         postSlug={
-                            slug[activeLang] ||
-                            title[activeLang] ||
-                            slug.vi ||
-                            title.vi ||
-                            "tai-lieu"
+                            slug[activeLang] || title[activeLang] || "erp-doc"
                         }
                         onUploaded={(url) => {
                             setContent((prev) => ({
@@ -330,7 +406,7 @@ export default function EditPostPage() {
                         {submitting ? "Đang cập nhật..." : "Lưu thay đổi"}
                     </button>
                     <Link
-                        href="/admin"
+                        href="/admin/docs"
                         className="rounded-md border border-slate-300 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50"
                     >
                         Hủy

@@ -1,29 +1,32 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import Sidebar from "@/components/Sidebar";
+import DocsSidebar from "@/components/DocsSidebar";
 import BrandHeader from "@/components/BrandHeader";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { getPublishedPosts } from "@/lib/posts";
-import { buildPostTree, collectAncestorIds } from "@/lib/tree";
-import { PostRecord } from "@/types/post";
 import { usePathname, useSearchParams } from "next/navigation";
-import { readPostSlug, resolveLanguage } from "@/lib/post-i18n";
+import { resolveLanguage } from "@/lib/i18n";
+import { PublicModuleNode } from "@/types/docs";
 
 function DocsLayoutContent({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const searchParams = useSearchParams();
-    const slug = pathname.split("/").pop() || "";
     const lang = resolveLanguage(searchParams.get("lang"));
 
-    const [posts, setPosts] = useState<PostRecord[]>([]);
+    const [modules, setModules] = useState<PublicModuleNode[]>([]);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         const run = async () => {
             try {
-                const data = await getPublishedPosts();
-                setPosts(data);
+                const response = await fetch(`/api/public/tree?lang=${lang}`, {
+                    cache: "no-store",
+                });
+                const data = (await response.json()) as {
+                    modules?: PublicModuleNode[];
+                };
+
+                setModules(data.modules || []);
             } catch (err) {
                 console.error("Lỗi tải sidebar:", err);
             } finally {
@@ -32,22 +35,16 @@ function DocsLayoutContent({ children }: { children: React.ReactNode }) {
         };
 
         run();
-    }, []);
+    }, [lang]);
 
-    const tree = buildPostTree(posts, lang);
-    const ancestorIds = collectAncestorIds(posts, slug, lang);
-    const currentPost = posts.find((post) => {
-        const viSlug = readPostSlug(post, "vi");
-        const enSlug = readPostSlug(post, "en");
-        return viSlug === slug || enSlug === slug;
-    });
-
-    const slugByLang = currentPost
-        ? {
-              vi: readPostSlug(currentPost, "vi"),
-              en: readPostSlug(currentPost, "en"),
-          }
-        : null;
+    const activeDoc = modules
+        .flatMap((module) => module.functions)
+        .flatMap((func) => func.docs)
+        .find(
+            (doc) =>
+                doc.routeByLang.vi === pathname ||
+                doc.routeByLang.en === pathname,
+        );
 
     if (loading) {
         return <main className="p-8">Đang tải tài liệu...</main>;
@@ -58,16 +55,13 @@ function DocsLayoutContent({ children }: { children: React.ReactNode }) {
             <BrandHeader
                 logoHref={`/docs?lang=${lang}`}
                 active="docs"
-                rightAddon={<LanguageSwitcher slugByLang={slugByLang} />}
+                rightAddon={
+                    <LanguageSwitcher routeByLang={activeDoc?.routeByLang} />
+                }
             />
 
             <div className="page-container flex flex-1 flex-col gap-4 py-4 lg:flex-row lg:py-8">
-                <Sidebar
-                    tree={tree}
-                    activeSlug={slug}
-                    ancestorIds={ancestorIds}
-                    lang={lang}
-                />
+                <DocsSidebar modules={modules} activePath={pathname} />
                 {children}
             </div>
         </>

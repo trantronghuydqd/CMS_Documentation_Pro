@@ -2,19 +2,26 @@
 
 import { useEffect, useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { resolveLanguage } from "@/lib/post-i18n";
+import { resolveLanguage } from "@/lib/i18n";
 
 type SlugByLang = {
     vi: string;
     en: string;
 };
 
+type RouteByLang = {
+    vi: string;
+    en: string;
+};
+
 type LanguageSwitcherProps = {
     slugByLang?: SlugByLang | null;
+    routeByLang?: RouteByLang | null;
 };
 
 export default function LanguageSwitcher({
     slugByLang,
+    routeByLang,
 }: LanguageSwitcherProps) {
     const router = useRouter();
     const pathname = usePathname();
@@ -43,7 +50,13 @@ export default function LanguageSwitcher({
 
         const isDocsDetailPage =
             pathname.startsWith("/docs/") && pathname !== "/docs";
+        const targetRoute = lang === "vi" ? routeByLang?.vi : routeByLang?.en;
         const targetSlug = lang === "vi" ? slugByLang?.vi : slugByLang?.en;
+
+        if (isDocsDetailPage && targetRoute) {
+            router.push(`${targetRoute}?${params.toString()}`);
+            return;
+        }
 
         if (isDocsDetailPage && targetSlug) {
             router.push(`/docs/${targetSlug}?${params.toString()}`);
